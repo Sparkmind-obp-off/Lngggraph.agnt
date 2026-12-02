@@ -1,41 +1,51 @@
 # ORVETHEN Python Agentic Runtime
 
-Repository pusat untuk membangun fondasi agentic runtime ORVETHEN dengan **Python + LangGraph + LangChain** di Cloudflare.
+Python-first foundation for ORVETHEN's agentic media and workflow runtime.
 
-## Keputusan arsitektur terkunci
+## Locked architecture
 
-1. **Python** — bahasa utama.
-2. **LangGraph** — prioritas tertinggi dan satu-satunya agent orchestration / decision engine.
-3. **LangChain** — framework pendukung untuk model, tools, retrievers, prompt, dan integrasi yang kompatibel.
-4. **Cloudflare Python Workers** — runtime aplikasi dan API.
-5. **Cloudflare Workflows** — durable job lifecycle, retry, wait, dan resume; integrasi Python harus dibuktikan.
-6. **Cloudflare D1** — metadata, jobs, checkpoint, audit, dan usage ledger.
-7. **Cloudflare R2** — file gambar, video, audio, dan artifacts.
-8. **Durable Objects** — opsional untuk koordinasi sesi bila benar-benar diperlukan.
+- **Python** is the primary implementation language.
+- **LangGraph** is the only agent orchestration and decision engine.
+- **LangChain** supplies compatible models, tools, retrievers, prompts, and integrations inside LangGraph nodes.
+- **Cloudflare Python Workers** is the application/API runtime.
+- **Cloudflare Workflows** owns durable job lifecycle (wait, retry, resume), subject to verified Python integration.
+- **Cloudflare D1** stores projects, jobs, graph checkpoints, audit events, and usage records.
+- **Cloudflare R2** stores generated media and large artifacts.
+- **Durable Objects** are optional coordination primitives, not another agent brain.
 
-LangGraph tetap menjadi satu-satunya otak agent. LangChain melengkapi komponen di dalam node LangGraph; bukan agent loop tandingan. Jalur JavaScript/TypeScript-first sebelumnya sudah digantikan oleh keputusan Python-first.
+LangGraph and LangChain have distinct responsibilities. Do not create a second orchestration loop or a parallel JavaScript/TypeScript implementation.
 
-## Dokumen utama
+## Documentation — read in this order
 
-- [Architecture Validation v2 — Python-first](docs/ARCHITECTURE_VALIDATION_V1.md): arsitektur, runtime constraints, checkpointing, Workflows, security, cost policy, dan acceptance gates.
-- [Genspark Master Build Prompt — Python-first](docs/GENSPARK_MASTER_BUILD_PROMPT.md): instruksi implementasi bertahap dan test-first.
-- Official Python Workers: https://developers.cloudflare.com/workers/languages/python/
+1. [Master System Prompt](docs/MASTER_SYSTEM_PROMPT.md) — permanent operating contract, permissions, quality bar, and decision rules for the execution agent.
+2. [Architecture Validation](docs/ARCHITECTURE_VALIDATION_V1.md) — technical architecture, Python Workers/Pyodide constraints, persistence, workflow boundaries, and compatibility risks.
+3. [Implementation Roadmap](docs/IMPLEMENTATION_ROADMAP.md) — milestone sequence, dependencies, evidence, and acceptance criteria.
+4. [Genspark Master Build Prompt](docs/GENSPARK_MASTER_BUILD_PROMPT.md) — one-shot execution brief for Genspark, with stop conditions and handoff format.
+5. [Cloudflare BYOK Deployment](docs/CLOUDFLARE_BYOK_DEPLOYMENT.md) — safe manual configuration and deployment procedure.
+6. [Testing and Production Checklist](docs/TESTING_AND_PRODUCTION_CHECKLIST.md) — test matrix, security checks, release gates, and post-deploy verification.
+
+## Operating constraints
+
+- **Rp0-first:** no paid resource, paid plan, credit purchase, top-up, auto-reload, billing activation, or billable API call without explicit owner approval.
+- Start with deterministic mocks. Real model/image/video/audio provider adapters remain disabled until separately approved.
+- No VPS dependency. No GitHub Actions or CI/CD. No automatic deploy.
+- Manual Cloudflare BYOK only, using existing authorized accounts/resources wherever possible.
+- Never paste secrets into chat, source files, logs, prompts, or GitHub. Use Cloudflare secrets.
+- No production database mutation, production resource creation, DNS change, or production deployment without explicit owner approval.
+- Do not claim a provider, package, runtime integration, test, or deployment is verified unless there is reproducible evidence.
+- If a free-tier quota, license, or compatibility is unclear, stop and report it; do not assume it is free.
+
+## Current implementation status
+
+The repository's architecture and execution contract are documented. Documentation is not proof that the application has been implemented. The execution agent must first audit the actual repository, then build and verify the smallest working vertical slice. Report missing source code, manifests, tests, bindings, and runtime support honestly.
+
+## Official references
+
+- Cloudflare Python Workers: https://developers.cloudflare.com/workers/languages/python/
+- Cloudflare Python Workers examples: https://github.com/cloudflare/python-workers-examples
 - Cloudflare LangChain integrations: https://github.com/cloudflare/langchain-cloudflare
 - LangGraph Python: https://docs.langchain.com/oss/python/langgraph/overview
 - LangChain Python: https://docs.langchain.com/oss/python/langchain/overview
-
-## Cost, security, and deployment constraints
-
-- Rp0-first. Tidak boleh membuat resource berbayar, upgrade plan, mengaktifkan billing, top-up, auto-reload, atau melakukan API call berbayar tanpa persetujuan eksplisit pemilik.
-- Provider model/media sungguhan OFF; mock-only pada tahap awal.
-- Tidak ada VPS sebagai ketergantungan.
-- Tidak ada GitHub Actions, CI/CD, atau deploy otomatis.
-- Deployment manual menggunakan toolchain Python Workers yang didokumentasikan saat implementasi; tidak dijalankan tanpa approval eksplisit.
-- Tidak ada perubahan database atau resource produksi tanpa approval eksplisit.
-- Secrets hanya melalui mekanisme secret Cloudflare; jangan pernah commit atau meminta secret dikirim melalui chat.
-
-## Status
-
-**SPECIFICATION UPDATED — IMPLEMENTATION NOT YET VERIFIED.**
-
-Dokumen arsitektur dan prompt sudah diarahkan ke Python-first. Ini belum berarti aplikasi telah diimplementasikan, dependency sudah kompatibel, test sudah lulus, atau runtime sudah berhasil deploy. Semua klaim tersebut memerlukan bukti aktual dari implementasi dan pengujian.
+- Cloudflare D1: https://developers.cloudflare.com/d1/
+- Cloudflare R2: https://developers.cloudflare.com/r2/
+- Cloudflare Workflows: https://developers.cloudflare.com/workflows/
