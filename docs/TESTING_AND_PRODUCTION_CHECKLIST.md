@@ -1,5 +1,7 @@
 # Testing and Production Readiness Checklist
 
+**Rp0-first policy:** no paid resources, billing activation, plan upgrade, top-up, auto-reload, subscription, or paid API call without explicit owner approval. No VPS, CI/CD, or automatic deployment.
+
 Use this checklist as an evidence register. Mark each item **PASS**, **FAIL**, **BLOCKED**, or **NOT APPLICABLE**, and include the command, artifact, or observation supporting the result. Do not mark a check complete from code inspection alone when runtime evidence is required.
 
 ## A. Repository and build
