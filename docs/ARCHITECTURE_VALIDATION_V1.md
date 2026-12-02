@@ -1,337 +1,209 @@
-# ORVETHEN Architecture Validation v2 — Python-first
+# ORVETHEN Architecture Validation — Python-first
 
-**Status:** Updated architecture decision; implementation and end-to-end runtime compatibility are NOT YET VERIFIED.  
+**Status:** Architecture decision approved as the target; implementation and end-to-end runtime compatibility remain unverified until tests pass.  
 **Date:** 2026-12-02  
-**Repository:** Sparkmind-obp-off/Lngggraph.agnt
+**Repository:** `Sparkmind-obp-off/Lngggraph.agnt`
 
 ## 1. Executive decision
 
-The primary implementation path is **Python + LangGraph + LangChain on Cloudflare Python Workers**.
+Build the runtime with **Python + LangGraph + LangChain on Cloudflare Python Workers**.
 
-Priority order:
-1. **Python** — primary language and application runtime.
-2. **LangGraph** — highest-priority and single agent orchestration/decision engine.
-3. **LangChain** — supporting framework for model, tool, retriever, and integration components used by the graph.
-4. **Cloudflare Workers / Python Workers** — hosting and API runtime.
-5. **Cloudflare Workflows** — durable job lifecycle, retries, waits, and resume.
-6. **D1 + R2** — structured persistence and binary artifacts.
-7. **Durable Objects** — optional coordination primitive only when a demonstrated requirement exists.
+| Priority | Component | Responsibility |
+|---|---|---|
+| 1 | Python | Primary language |
+| 2 | LangGraph | Sole agent graph, state, routing, and decision engine |
+| 3 | LangChain | Supporting model/tool/retriever/prompt integrations inside graph nodes |
+| 4 | Cloudflare Python Workers | Application and API runtime |
+| 5 | Cloudflare Workflows | Durable job lifecycle: waits, retries, resume |
+| 6 | Cloudflare D1 | Relational data, checkpoints, jobs, audit, usage ledger |
+| 7 | Cloudflare R2 | Media and large artifact storage |
+| Optional | Durable Objects | Coordination only when a proven requirement exists |
 
-LangChain and LangGraph are both intentionally included. They have distinct responsibilities: LangGraph owns graph state and control flow; LangChain supplies compatible model/tool/retriever integrations. Do not build a second agent loop in LangChain, a custom orchestration engine, or a parallel JS/TS implementation.
+LangGraph is the one and only agent brain. LangChain is a component toolkit used by graph nodes; it must not run a competing autonomous agent loop. Do not create a parallel JS/TS application or custom orchestration framework.
 
-This decision replaces the previous JavaScript-first baseline. Existing JavaScript/TypeScript architecture assumptions must not silently remain in implementation instructions.
+## 2. Product boundary and first vertical slice
 
-## 2. Locked decisions
+The target product is an agentic media/workflow runtime, not merely a prompt form. Its intended flow is:
 
-| Area | Decision |
-|---|---|
-| Primary language | Python |
-| Primary runtime | Cloudflare Python Workers |
-| Agent graph / decision engine | LangGraph (highest priority; one graph brain) |
-| Supporting AI framework | LangChain |
-| Hosting / API entrypoint | Cloudflare Python Workers |
-| Durable job lifecycle | Cloudflare Workflows, subject to Python integration validation |
-| Structured persistence | Cloudflare D1 |
-| LangGraph checkpointing | Evaluate Cloudflare's D1 checkpointer package and Python Worker adapter |
-| Binary assets | Cloudflare R2 |
-| Stateful coordination | Durable Objects only when justified |
-| External model/media providers | Disabled initially; deterministic mocks only |
-| Deployment | Manual; Python Workers CLI (pywrangler) |
-| CI/CD | No GitHub Actions and no automatic deployment |
-| Cost policy | Rp0-first; no paid resource, billing activation, or paid API call without explicit owner approval |
-| Infrastructure | No VPS requirement; no external paid database/Redis requirement |
+1. Accept a user brief and validate scope.
+2. LangGraph plans the task and records structured state.
+3. A policy node checks capability, provider status, quota, budget, and approval.
+4. A router selects an eligible adapter. Initially, only deterministic mock adapters are eligible.
+5. The job runner executes a bounded step and persists progress.
+6. An evaluator checks output metadata and acceptance criteria.
+7. The graph may request a bounded revision or finish.
+8. The API exposes job status and artifact metadata; binary artifacts are stored in R2 when the binding is configured.
 
-## 3. Target topology
+First vertical slice: submit a brief → create a D1 job → run a deterministic LangGraph workflow asynchronously → persist checkpoint/status → return result. Do not start with real media generation.
 
-~~~text
-ORVETHEN Studio / Client
-        |
-Cloudflare Python Worker (API entrypoint)
-        |
-        +----> LangGraph (single agent brain)
-        |        - parse brief / validate request
-        |        - plan and decompose tasks
-        |        - evaluate policy and approval
-        |        - choose capability / provider adapter
-        |        - evaluate result and decide next step
-        |
-        +----> LangChain integrations
-        |        - model interfaces (mock first)
-        |        - tools and retrievers
-        |        - prompt / output utilities
-        |
-        +----> Cloudflare Workflows
-        |        - durable job lifecycle
-        |        - bounded retries and waits
-        |        - callback / approval resume
-        |
-        +----> D1
-        |        - application metadata
-        |        - LangGraph checkpoints / writes
-        |        - job state, audit, usage ledger
-        |
-        +----> R2
-        |        - image / video / audio / artifacts
-        |
-        +----> Durable Objects (optional)
-                 - per-session coordination when justified
+## 3. Runtime architecture
 
-Provider Adapter Interface (deterministic mocks only initially)
-Real provider activation: OFF
-~~~
+```text
+Client / Studio UI
+      |
+      v
+Cloudflare Python Worker (HTTP API)
+      |
+      +---- Auth / request validation / rate limit
+      |
+      v
+Policy + capability gate
+      |
+      v
+LangGraph (single agent brain)
+      |
+      +---- LangChain model/tool/retriever components
+      |
+      +---- Provider adapter interface (mock-only initially)
+      |
+      v
+Job lifecycle boundary
+      |
+      +---- Cloudflare Workflows (durable wait/retry/resume; integration must be proven)
+      |
+      +---- D1 (jobs, state/checkpoints, audit, usage)
+      |
+      +---- R2 (binary artifacts)
+      |
+      +---- Optional Durable Object (coordination only)
+```
 
-## 4. Python Workers runtime requirements
+The graph decides what to do. Workflows ensure durable job progression. D1 persists structured state. R2 stores binary files. None of these infrastructure services replaces LangGraph's agent decision logic.
 
-Use Cloudflare's Python Workers runtime, not a conventional long-running Python server or a VPS.
+## 4. Python Workers and Pyodide constraints
 
-Implementation must verify the current official documentation and pinned toolchain. Expected setup references include:
-- Python Workers documentation: https://developers.cloudflare.com/workers/languages/python/
-- Python Workers examples: https://github.com/cloudflare/python-workers-examples
-- Python Workers CLI / pywrangler: https://github.com/cloudflare/workers-py
-- Python Workers compatibility flag: `python_workers`
-- Local development: `uv run pywrangler dev`
-- Manual deployment command (only after explicit approval): `uv run pywrangler deploy`
+Cloudflare Python Workers use a Pyodide-based runtime, not a conventional always-on CPython server. A package working on local CPython does not prove it works in Workers.
 
-The documented bootstrap flow may use `uvx --from workers-py pywrangler init`. Confirm the current CLI and project template before using it. Do not assume a command remains current without checking official docs.
+Before selecting each dependency, verify:
+- Pure-Python or supported Pyodide/WASM wheel availability.
+- No unsupported native extension, OS thread, subprocess, or filesystem assumption.
+- Async/network behavior is compatible with the Worker runtime.
+- Package version, license, transitive dependencies, and size are acceptable.
+- The exact dependency can be imported and exercised in a local Worker runtime test.
 
-Runtime constraints:
-- Python Workers use a Pyodide-based runtime. Audit every dependency for compatibility; a package that works in CPython may fail in Pyodide.
-- Do not assume native extensions, subprocesses, filesystem access, OS threads, arbitrary sockets, or CPython-specific behavior are available.
-- Pin dependency versions and record evidence for each selected package.
-- Use supported Worker bindings and FFI only where documented.
-- Keep request handling async and bounded.
-- Test cold start, request limits, CPU/memory behavior, serialization, and failure handling in the actual Worker runtime.
-- Avoid adding a framework such as FastAPI unless its compatibility and value are demonstrated. A small Python Worker entrypoint is preferred initially.
+Use asynchronous LangGraph APIs in the Worker: **`ainvoke` and/or `astream`**. Do not use synchronous `invoke` in the Worker unless a current, reproducible runtime test proves it safe; the synchronous Pregel path may depend on `ThreadPoolExecutor`/OS threads unavailable in this environment.
+
+Use `uv` and the current documented `pywrangler` toolchain where applicable. Verify the current Cloudflare docs before pinning commands or configuration.
 
 ## 5. LangGraph and LangChain responsibilities
 
-### LangGraph — primary / highest priority
+### LangGraph
+- Own graph topology, node transitions, state schema, conditional routing, bounded loops, interrupts, and agent decisions.
+- Be the only agent orchestration engine.
+- Expose asynchronous execution in the Worker.
+- Use explicit state schemas and bounded iteration/time budgets.
 
-LangGraph owns:
-- graph state and typed state schema;
-- node and edge definitions;
-- conditional routing;
-- planning and task decomposition;
-- policy and approval gates;
-- bounded loops and iteration limits;
-- graph-level retry/fallback decisions;
-- checkpoint/thread continuity;
-- evaluation and completion decisions.
+### LangChain
+- Provide compatible chat/model interfaces, tools, retrievers, prompt templates, structured output, and integration packages.
+- Be called by graph nodes where useful.
+- Must not independently orchestrate a second agent loop.
 
-The first graph should be deterministic and provider-independent:
+No provider SDK may bypass the policy gate. All provider access must pass through a common adapter contract.
 
-`validate_input -> plan -> policy_check -> route_mock -> evaluate -> complete`
+## 6. Cloudflare service boundaries
 
-Do not make a real model call in the initial graph. Use deterministic nodes and test fixtures first.
+### Workers
+HTTP/API entrypoint, input validation, authentication/authorization, policy enforcement, and invocation of the graph/job boundary.
 
-### LangChain — supporting framework
-
-Use LangChain where it provides concrete compatible components:
-- chat/model abstractions;
-- tool interfaces;
-- retrievers and document loaders, if needed;
-- prompt templates and structured output helpers;
-- provider integrations that pass the cost, license, and runtime gates.
-
-LangChain does not own a competing workflow loop, job lifecycle, or second orchestration graph. LangGraph calls the LangChain components from its nodes when needed.
-
-### Model/provider activation
-
-All actual model and media provider calls remain disabled until the owner explicitly approves the exact provider, capability, account, spending limit, and credential setup. Initial tests use fakes/mocks only. Do not mistake a free SDK or open-source package for a free hosted inference service.
-
-## 6. LangGraph checkpointing with D1
-
-Preferred candidate for validation:
-- Project: https://github.com/cloudflare/langchain-cloudflare
-- D1 checkpoint package: https://github.com/cloudflare/langchain-cloudflare/tree/main/libs/langgraph-checkpoint-cloudflare-d1
-- Package: `langgraph-checkpoint-cloudflare-d1`
-- Python Worker extra documented by the package: `langgraph-checkpoint-cloudflare-d1[worker]`
-- Python Worker adapter documented as `WorkerCloudflareD1Saver`, using the D1 binding (for example `env.DB`) directly.
-
-Important runtime rule: in Python Workers, use asynchronous graph methods such as `await graph.ainvoke(...)` and `await graph.astream(...)`. Do not use synchronous `graph.invoke(...)` or `graph.stream(...)` in the Worker path. The package documentation explains that LangGraph's synchronous Pregel execution uses `ThreadPoolExecutor`, which is not supported as a normal OS-thread execution model in the Workers/Pyodide runtime.
-
-Treat package names, imports, APIs, and compatibility as version-sensitive. Before implementation:
-1. inspect current source, releases, README, license, maintenance, and tests;
-2. pin compatible versions of LangGraph, LangChain, and the D1 checkpoint package;
-3. verify the Worker extra and actual import paths;
-4. compile and run an integration test in the real local Python Worker runtime;
-5. prove checkpoint put/get/list/write, tenant/thread isolation, restart recovery, and serialization behavior.
-
-Do not assume that a successful CPython pytest run proves Worker compatibility.
-
-If this package cannot be proven compatible, stop and document the exact blocker. Do not silently write a fake checkpointer, switch to paid Postgres/Redis, or introduce a VPS.
-
-## 7. Cloudflare Workflows and durable job lifecycle
-
-Workflows own the durable job lifecycle, not agent reasoning:
-- accepted;
-- planned;
-- queued;
-- running;
-- waiting for callback / approval;
-- resumed;
-- succeeded / failed / cancelled.
-
-LangGraph runs at explicit decision boundaries. Do not keep one graph invocation open while a media provider or human approval may take hours or days.
-
-Python integration with Workflows must be validated against current Cloudflare documentation and actual runtime support. If a direct Python Workflow entrypoint is unavailable or limited, present the smallest Cloudflare-native bridge and its trade-offs before implementing it. Do not silently create a parallel JavaScript agent brain. A minimal JS bridge is not the default and requires owner approval if it materially changes the selected Python-first architecture.
-
-Every job must have:
-- stable job ID and tenant scope;
-- idempotency key;
-- bounded retries and timeout;
-- explicit terminal states;
-- persisted progress and error classification;
-- approval pause/resume where applicable;
-- duplicate-submission protection.
-
-## 8. D1, R2, and Durable Objects
+### Workflows
+Durable job progression, waits, retries, and resume. **Do not assume direct Python Workflow entrypoint support.** Prove the currently supported integration with a minimal test. If a minimal Cloudflare-native bridge is required, document why and request owner approval before introducing it. The bridge must not contain a second agent brain.
 
 ### D1
-Owns relational records: tenants, users, projects, graph thread metadata/checkpoints, jobs, provider registry metadata, usage ledger, audit events, and idempotency keys.
+Suggested logical records:
+- `projects`: project ownership and metadata.
+- `jobs`: status, input reference, workflow/graph identifiers, timestamps, retry count.
+- `graph_checkpoints`: LangGraph checkpoint data or package-managed checkpoint tables.
+- `artifacts`: R2 object key, MIME type, size, checksum, ownership.
+- `provider_registry`: provider capability, status, policy, verified license/pricing metadata.
+- `usage_ledger`: estimated/actual usage and approval reference.
+- `audit_events`: actor, action, target, decision, timestamp, correlation ID.
 
-Use versioned migrations. Review indexes, uniqueness, foreign keys, D1 SQL constraints, and concurrency behavior. No production migration is authorized by this specification.
+Use migrations, indexes, constraints, and explicit ownership checks. Do not mutate a production D1 database without owner approval.
+
+### LangGraph D1 checkpointing
+Evaluate Cloudflare's `langgraph-checkpoint-cloudflare-d1` package and its Worker extra (candidate install form: `langgraph-checkpoint-cloudflare-d1[worker]`). Verify current release, API, license, Python version, Pyodide compatibility, and the documented `WorkerCloudflareD1Saver` interface. Do not rely on a README example alone; write a Worker integration test. If incompatible, document a small alternative and its trade-offs.
 
 ### R2
-Owns large binary artifacts: images, videos, audio, thumbnails, and generated files. D1 stores object keys, ownership, content type, size, checksum, and metadata—not large media bytes.
+Store binary image/video/audio files and large artifacts. Store object keys and metadata in D1, not large binary payloads. Validate content type, size, ownership, and access. Use private-by-default access; signed URLs or authenticated proxy access must be time-limited and scoped.
 
 ### Durable Objects
-Optional. Use only for demonstrated needs such as strongly consistent per-session coordination, websocket ownership, or isolated mutable state. Do not duplicate all D1 records into Durable Objects.
+Optional. Add only for demonstrated strongly consistent coordination, session serialization, or concurrency control that D1/Workflows cannot safely provide. Never use DO as a competing agent brain.
 
-## 9. Initial data model proposal
+## 7. Provider adapter and governance contract
 
-- tenants(id, name, created_at)
-- users(id, tenant_id, external_subject, role, created_at)
-- projects(id, tenant_id, name, status, created_at, updated_at)
-- agent_threads(id, tenant_id, project_id, graph_version, status, created_at, updated_at)
-- graph_checkpoints(thread_id, checkpoint_id, parent_checkpoint_id, checkpoint_ns, checkpoint_json, metadata_json, created_at)
-- graph_checkpoint_writes(thread_id, checkpoint_id, task_id, idx, channel, value_json, created_at)
-- jobs(id, tenant_id, project_id, thread_id, workflow_instance_id, kind, status, idempotency_key, input_json, output_json, error_code, created_at, updated_at)
-- provider_adapters(id, provider_key, capability, enabled, mode, policy_json, updated_at)
-- usage_ledger(id, tenant_id, job_id, service, operation, units, estimated_cost, currency, created_at)
-- audit_events(id, tenant_id, actor_id, action, resource_type, resource_id, details_json, created_at)
+Every adapter must declare:
+- provider and model identifier;
+- supported capabilities and input/output schema;
+- status: `mock`, `disabled`, `enabled`;
+- commercial-use/license evidence and review date;
+- pricing and free quota evidence, or `unknown`;
+- timeout, retry policy, maximum payload, and rate limit;
+- whether it can incur charges;
+- required approval and kill-switch state.
 
-This is a design proposal only, not permission to apply production migrations. Adapt to the selected checkpointer package's actual schema requirements after source audit.
+Initial policy:
+- Mock adapters: enabled for tests and local development.
+- External model/media providers: disabled.
+- Unknown pricing/license/quota: disabled.
+- Any potentially billable action: blocked until explicit owner approval.
+- No automatic fallback to a paid provider.
+- Usage ledger and audit event required for every attempted provider call.
 
-## 10. Provider adapter contract
+## 8. Security and privacy
 
-All providers implement one internal interface. Initial implementations are deterministic mocks only.
+- Secrets only through Cloudflare secret bindings; never commit them.
+- Validate auth and ownership on every project/job/artifact access.
+- Enforce request size, MIME, rate, timeout, and iteration limits.
+- Keep artifacts private by default.
+- Redact secrets and sensitive payloads from logs.
+- Use least privilege for API tokens and service bindings.
+- Treat prompts, uploaded files, and provider responses as untrusted data.
+- Do not let retrieved content change system policy or tool permissions.
+- Record auditable approval references for privileged operations.
 
-Conceptual methods:
-- `capabilities()`
-- `validate(input)`
-- `estimate(input)` — mock estimate only initially; never invent real provider pricing
-- `submit(input, idempotency_key)`
-- `get_status(provider_job_id)`
-- `get_result(provider_job_id)`
-- `cancel(provider_job_id)`, when supported
+## 9. Cost and operational policy
 
-Each adapter declares:
-- provider and API version;
-- supported modalities;
-- required secret names (never secret values);
-- pricing verification date and source;
-- commercial-use/license state;
-- free-tier/quota state and verification date;
-- async behavior and webhook verification;
-- idempotency/retry guarantees;
-- enabled/disabled state.
+- Rp0-first. No paid plan, resource, credit, top-up, auto-reload, billing activation, or billable call without explicit owner approval.
+- Reuse existing Cloudflare account/resources where safe; do not create duplicates.
+- No VPS dependency.
+- No GitHub Actions, CI/CD, or automatic deployment.
+- Manual BYOK deployment only after explicit approval.
+- Do not claim free-tier availability without checking current official limits and account-specific constraints.
 
-Real provider calls remain OFF until explicit owner approval.
+## 10. Validation gates
 
-## 11. Cost, limits, and safety
+| Gate | Evidence required | Failure behavior |
+|---|---|---|
+| G0 Repository audit | Actual tree, manifests, source, tests, existing bindings | Report gaps; do not assume code exists |
+| G1 Python Worker baseline | Worker starts locally using documented toolchain | Stop and diagnose runtime |
+| G2 LangGraph | Async graph executes in Worker | No sync fallback without proof |
+| G3 LangChain | Selected integration imports and runs in graph node | Remove/replace only with documented evidence |
+| G4 D1 persistence | CRUD, migration, ownership, checkpoint round-trip | Do not claim persistence works |
+| G5 Workflows | Durable wait/retry/resume proof | Keep integration marked unverified |
+| G6 R2 | Private upload/read and metadata round-trip | Keep artifact feature disabled |
+| G7 Security/cost | Auth, policy gate, kill switch, ledger, secret scan | Block release |
+| G8 Release | All checklist evidence and owner approval | No production deploy |
 
-Cloudflare Free quotas and pricing can change. Re-check official Cloudflare pricing/limits at implementation time for Workers, Workflows, D1, R2, Queues, and Durable Objects. Record the account plan, source URLs, and date checked. Never state that a service is free merely because an SDK or framework is open source.
+## 11. Required deliverables
 
-Internal conservative test guardrails (not Cloudflare service quotas):
-- Workflow steps: target <=100/day during validation;
-- concurrent jobs: 2 initially;
-- graph nodes per job: <=8 initially;
-- real provider requests: 0;
-- paid API calls: 0;
-- automatic paid fallback: disabled;
-- auto top-up / auto-reload: disabled;
-- billing upgrades: forbidden without approval.
+- Working source code and pinned dependency manifest.
+- Cloudflare Worker configuration with no secrets.
+- D1 migrations and documented bindings.
+- Deterministic tests and a Worker-runtime smoke test.
+- Provider adapter interface with mock implementation.
+- Clear status of Workflows and D1 checkpointer compatibility.
+- Updated README, architecture, system prompt, roadmap, deployment, and test checklist.
+- Evidence-based handoff with commit SHA and known limitations.
 
-Fail closed whenever cost, quota, or usage is unknown. Set explicit maximum graph iterations, workflow retries, job duration, payload sizes, and retention.
+## 12. Official references to verify during execution
 
-## 12. Security and governance
+- https://developers.cloudflare.com/workers/languages/python/
+- https://developers.cloudflare.com/workers/languages/python/packages/
+- https://developers.cloudflare.com/workflows/
+- https://developers.cloudflare.com/d1/
+- https://developers.cloudflare.com/r2/
+- https://github.com/cloudflare/langchain-cloudflare
+- https://docs.langchain.com/oss/python/langgraph/overview
+- https://docs.langchain.com/oss/python/langchain/overview
 
-- Keep secrets in Cloudflare Worker Secrets; never source code, client bundles, D1, logs, checkpoints, or chat.
-- Never ask the owner to paste secrets into chat or commit them.
-- Authenticate API requests and enforce tenant ownership at every database boundary.
-- Use parameterized SQL and validate all input.
-- Limit uploads, callback payloads, and webhook requests; verify webhook signatures.
-- Redact secrets and sensitive prompt material from logs.
-- Apply role-based access and explicit owner approval for high-impact actions.
-- No production DB migration, billing change, provider activation, public deployment, or irreversible operation without explicit owner approval.
-- No GitHub Actions or CI/CD workflow.
-
-## 13. Test and validation matrix
-
-### Python and runtime
-- dependencies are pinned and license-audited;
-- project builds with pywrangler;
-- Python Worker starts locally;
-- LangGraph graph compiles in the Worker runtime;
-- async `ainvoke` and `astream` are verified;
-- sync invocation is absent from Worker execution paths;
-- selected LangChain components import and run in Pyodide;
-- no unsupported native extension, thread, subprocess, TCP, or filesystem assumption remains.
-
-### Persistence
-- D1 checkpoint put/get/list/write operations pass;
-- tenant and thread isolation pass;
-- serialization and versioning pass;
-- concurrent writes are safe;
-- Worker restart/recovery passes.
-
-### Workflow
-- mock job succeeds;
-- transient failure retries only within configured bounds;
-- permanent failure terminates safely;
-- callback is authenticated and idempotent;
-- approval pause/resume works;
-- duplicate submissions do not duplicate side effects;
-- Python/Workflow integration is demonstrated, not assumed.
-
-### Security and cost
-- unauthenticated requests are rejected;
-- cross-tenant access is rejected;
-- secrets do not appear in responses/logs;
-- mock provider is the only active adapter;
-- spend guard rejects unknown or over-limit actions;
-- no paid resource or external generation call occurs.
-
-## 14. Acceptance gates
-
-Do not mark the architecture/runtime validated until:
-1. Python Worker build succeeds with pinned, audited dependencies.
-2. LangGraph runs in the actual Python Worker runtime using async APIs.
-3. LangChain components used by the graph pass Pyodide compatibility tests.
-4. D1 checkpoint adapter passes persistence, isolation, and recovery tests.
-5. Cloudflare Workflows integration with the Python-first design is proven.
-6. Mock jobs complete with bounded retries and idempotency.
-7. Tenant isolation and secret-handling tests pass.
-8. Cost guard proves zero external paid calls.
-9. Current Cloudflare Free limits are checked against official docs and the actual account plan.
-10. Deployment remains manual and owner-approved.
-
-## 15. Official references
-
-- Python Workers: https://developers.cloudflare.com/workers/languages/python/
-- Python Workers examples: https://github.com/cloudflare/python-workers-examples
-- workers-py / pywrangler: https://github.com/cloudflare/workers-py
-- Workers limits: https://developers.cloudflare.com/workers/platform/limits/
-- Workflows: https://developers.cloudflare.com/workflows/
-- Workflows limits: https://developers.cloudflare.com/workflows/platform/limits/
-- D1: https://developers.cloudflare.com/d1/
-- D1 limits: https://developers.cloudflare.com/d1/platform/limits/
-- R2 pricing: https://developers.cloudflare.com/r2/pricing/
-- Durable Objects: https://developers.cloudflare.com/durable-objects/
-- LangGraph Python: https://docs.langchain.com/oss/python/langgraph/overview
-- LangChain Python: https://docs.langchain.com/oss/python/langchain/overview
-- Cloudflare LangChain integrations: https://github.com/cloudflare/langchain-cloudflare
-- Cloudflare D1 LangGraph checkpoint package: https://github.com/cloudflare/langchain-cloudflare/tree/main/libs/langgraph-checkpoint-cloudflare-d1
-
-**Truthfulness rule:** This document records the chosen architecture and validation plan. It is not evidence that dependencies, runtime compatibility, quotas, tests, deployment, or production readiness have already been verified.
+Documentation is a plan, not runtime proof. Mark each capability `verified`, `partially verified`, `unverified`, or `blocked` with evidence.
