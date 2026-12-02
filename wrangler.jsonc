@@ -1,0 +1,32 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "orvethen-runtime",
+  "main": "src/entrypoint.py",
+  // >= 2026-09-08 selects Python 3.14 (pywrangler 1.17.9 metadata).
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["python_workers", "python_workflows"],
+  // Non-secret, fail-closed defaults. Local overrides go in .dev.vars (gitignored).
+  // AUTH_SIGNING_KEY is a secret: `pywrangler secret put AUTH_SIGNING_KEY` (only after deploy approval).
+  "vars": {
+    "KILL_SWITCH": "on",
+    "REAL_PROVIDERS_ENABLED": "false",
+    "MAX_COST_USD_PER_JOB": "0"
+  },
+  // LOCAL ONLY placeholder id. Replace with the approved D1 database id before any deploy.
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "orvethen-local",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "workflows": [
+    {
+      "name": "orvethen-job-workflow",
+      "binding": "JOB_WORKFLOW",
+      "class_name": "JobWorkflow"
+    }
+  ],
+  "observability": { "enabled": true }
+}

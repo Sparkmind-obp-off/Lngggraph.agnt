@@ -1,0 +1,14 @@
+{
+  "name": "orvethen-runtime",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "uv run pywrangler dev --ip 0.0.0.0 --port 8787",
+    "test": "uv run pytest -q tests/unit",
+    "test:worker": "bash scripts/run_worker_tests.sh",
+    "db:migrate:local": "uv run pywrangler d1 migrations apply DB --local"
+  },
+  "devDependencies": {
+    "wrangler": "4.170.0"
+  }
+}

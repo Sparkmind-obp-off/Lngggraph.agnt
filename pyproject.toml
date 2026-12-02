@@ -1,0 +1,31 @@
+[project]
+name = "orvethen-runtime"
+version = "0.1.0"
+description = "ORVETHEN Python agentic runtime (Cloudflare Python Workers + LangGraph)"
+readme = "README.md"
+requires-python = ">=3.14"
+dependencies = [
+    "langgraph==1.2.25",
+    "langchain-core==1.8.5",
+    "langgraph-checkpoint-cloudflare-d1[worker]==0.1.6",
+    # Pure-msgpack backend for src/compat/ormsgpack_shim.py (Pyodide has a wheel).
+    "msgpack==1.1.2",
+]
+
+[dependency-groups]
+dev = [
+    "workers-py==1.17.9",
+    "workers-runtime-sdk==1.9.7",
+    "pytest==8.4.2",
+    "pytest-asyncio==1.2.0",
+]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+pythonpath = ["src"]
+
+[tool.uv]
+# ormsgpack (Rust extension) has no Pyodide/PyEmscripten wheel. It is excluded
+# from resolution and replaced in the Worker runtime by src/_pyodide_shims.
+override-dependencies = ["ormsgpack; sys_platform != 'emscripten'"]

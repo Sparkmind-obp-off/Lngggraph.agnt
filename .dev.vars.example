@@ -1,0 +1,3 @@
+# Copy to .dev.vars (gitignored) for LOCAL development only. Never commit real values.
+AUTH_SIGNING_KEY=replace-with-at-least-32-random-chars
+KILL_SWITCH=off
